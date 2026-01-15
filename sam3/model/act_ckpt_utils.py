@@ -107,8 +107,10 @@ def clone_output_wrapper(f: Callable[..., T]) -> Callable[..., T]:
     @wraps(f)
     def wrapped(*args, **kwargs):
         outputs = f(*args, **kwargs)
+        # Clone if tensor is on accelerator (cuda, mps, etc)
+        # Assuming is_cuda or just checking device type != cpu
         return tree_map_only(
-            torch.Tensor, lambda t: t.clone() if t.is_cuda else t, outputs
+            torch.Tensor, lambda t: t.clone() if t.device.type != 'cpu' else t, outputs
         )
 
     return wrapped
