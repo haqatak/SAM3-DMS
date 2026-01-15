@@ -11,6 +11,7 @@ import numpy as np
 import torch
 from PIL import Image
 from tqdm import tqdm
+from sam3.utils.device import get_device
 
 
 def _load_img_as_tensor(img_path, image_size):
@@ -100,8 +101,10 @@ def load_video_frames(
     img_mean=(0.5, 0.5, 0.5),
     img_std=(0.5, 0.5, 0.5),
     async_loading_frames=False,
-    compute_device=torch.device("cuda"),
+    compute_device=None,
 ):
+    if compute_device is None:
+        compute_device = get_device()
     """
     Load the video frames from video_path. The frames are resized to image_size as in
     the model and are loaded to GPU if offload_video_to_cpu=False. This is used by the demo.
@@ -141,8 +144,10 @@ def load_video_frames_from_jpg_images(
     img_mean=(0.5, 0.5, 0.5),
     img_std=(0.5, 0.5, 0.5),
     async_loading_frames=False,
-    compute_device=torch.device("cuda"),
+    compute_device=None,
 ):
+    if compute_device is None:
+        compute_device = get_device()
     """
     Load the video frames from a directory of JPEG files ("<frame_index>.jpg" format).
 
@@ -207,8 +212,10 @@ def load_video_frames_from_video_file(
     offload_video_to_cpu,
     img_mean=(0.5, 0.5, 0.5),
     img_std=(0.5, 0.5, 0.5),
-    compute_device=torch.device("cuda"),
+    compute_device=None,
 ):
+    if compute_device is None:
+        compute_device = get_device()
     """Load the video frames from a video file."""
     import decord
 

@@ -381,9 +381,19 @@ class Sam3VideoBase(nn.Module):
         # Step 3: build SAM2 backbone features and store them in `feature_cache`
         backbone_cache = {}
         sam_mask_decoder = self.tracker.sam_mask_decoder
+        # Ensure correct type for convolution
+        fpn_0 = sam3_image_out["tracker_backbone_fpn_0"]
+        fpn_1 = sam3_image_out["tracker_backbone_fpn_1"]
+
+        # Cast to float32 if needed (mps/cpu might need this for mixed precision safety)
+        if sam_mask_decoder.conv_s0.weight.dtype == torch.float32 and fpn_0.dtype != torch.float32:
+             fpn_0 = fpn_0.float()
+        if sam_mask_decoder.conv_s1.weight.dtype == torch.float32 and fpn_1.dtype != torch.float32:
+             fpn_1 = fpn_1.float()
+
         tracker_backbone_fpn = [
-            sam_mask_decoder.conv_s0(sam3_image_out["tracker_backbone_fpn_0"]),
-            sam_mask_decoder.conv_s1(sam3_image_out["tracker_backbone_fpn_1"]),
+            sam_mask_decoder.conv_s0(fpn_0),
+            sam_mask_decoder.conv_s1(fpn_1),
             sam3_image_out["tracker_backbone_fpn_2"],  # fpn_2 doesn't need conv
         ]
         tracker_backbone_out = {

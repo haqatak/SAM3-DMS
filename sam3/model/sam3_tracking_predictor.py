@@ -46,7 +46,23 @@ class Sam3TrackerPredictor(Sam3TrackerBase):
         self.max_point_num_in_prompt_enc = max_point_num_in_prompt_enc
         self.non_overlap_masks_for_output = non_overlap_masks_for_output
 
-        self.bf16_context = torch.autocast(device_type="cuda", dtype=torch.bfloat16)
+        # Determine device type for autocast
+        if torch.cuda.is_available():
+            device_type = "cuda"
+        elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+            device_type = "mps"
+        else:
+            device_type = "cpu"
+
+        # Check if bfloat16 is supported on the device
+        # MPS doesn't support bfloat16 on all ops, CPU might be slow.
+        # Fallback to float16 if bfloat16 is not appropriate?
+        # For now, let's keep bfloat16 if it's what was intended, but make device generic.
+        # However, for MPS/CPU, float16 or float32 might be safer if bf16 is not fully supported.
+        # But changing dtype might affect model weights compatibility.
+        # Assuming model weights are loaded correctly.
+
+        self.bf16_context = torch.autocast(device_type=device_type, dtype=torch.bfloat16)
         self.bf16_context.__enter__()  # keep using for the entire model process
 
         self.iter_use_prev_mask_pred = True

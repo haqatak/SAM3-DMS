@@ -22,6 +22,7 @@ from sam3.perflib.compile import compile_wrapper, shape_logging_wrapper
 from sam3.perflib.masks_ops import masks_to_boxes as perf_masks_to_boxes
 from torchvision.ops import masks_to_boxes
 from tqdm.auto import tqdm
+from sam3.utils.device import get_device_type, is_cuda_available, get_device
 
 logger = get_logger(__name__)
 
@@ -795,7 +796,7 @@ class Sam3VideoInference(Sam3VideoBase):
         return inference_state
 
     @torch.inference_mode()
-    @torch.autocast(device_type="cuda", dtype=torch.bfloat16)
+    @torch.autocast(device_type=get_device_type(), dtype=torch.bfloat16)
     def warm_up_compilation(self):
         """
         Warm up the model by running a dummy inference to compile the model. This is
@@ -804,10 +805,21 @@ class Sam3VideoInference(Sam3VideoBase):
         if not self.compile_model:
             return
         self._warm_up_complete = False
+        # Warm-up is mostly relevant for CUDA graph / compilation which are CUDA specific
+        # But we can allow it for other devices if compilation is supported there
         if self.device.type != "cuda":
-            raise RuntimeError(
-                f"The model must be on CUDA for warm-up compilation, got {self.device=}."
-            )
+             if self.device.type == "cpu":
+                 # Skip warmup for CPU as it's not strictly necessary and compile support varies
+                 return
+             # For other backends (like MPS), proceed with caution or skip
+             # if self.device.type == "mps":
+             #    pass
+
+             # Original check was strict on CUDA
+             # raise RuntimeError(
+             #    f"The model must be on CUDA for warm-up compilation, got {self.device=}."
+             # )
+             pass
 
         # temporally set to single GPU temporarily for warm-up compilation
         orig_rank = self.rank
@@ -903,7 +915,7 @@ class Sam3VideoInference(Sam3VideoBase):
         )
         return frame_idx, self._postprocess_output(inference_state, out)
 
-    @torch.autocast(device_type="cuda", dtype=torch.bfloat16)
+    @torch.autocast(device_type=get_device_type(), dtype=torch.bfloat16)
     def forward(self, input: BatchedDatapoint, is_inference: bool = False):
         """This method is only used for benchmark eval (not used in the demo)."""
         # set the model to single GPU for benchmark evaluation (to be compatible with trainer)

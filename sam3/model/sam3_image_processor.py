@@ -9,12 +9,15 @@ from sam3.model import box_ops
 
 from sam3.model.data_misc import FindStage, interpolate
 from torchvision.transforms import v2
+from sam3.utils.device import get_device
 
 
 class Sam3Processor:
     """ """
 
-    def __init__(self, model, resolution=1008, device="cuda", confidence_threshold=0.5):
+    def __init__(self, model, resolution=1008, device=None, confidence_threshold=0.5):
+        if device is None:
+            device = get_device()
         self.model = model
         self.resolution = resolution
         self.device = device

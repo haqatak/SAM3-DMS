@@ -80,5 +80,7 @@ def connected_components(input_tensor: torch.Tensor):
 
             return connected_components_triton(input_tensor)
 
-    # CPU fallback
+    # Fallback for MPS and other devices (including CPU)
+    # The CPU implementation will handle copying to CPU if needed (which it does in connected_components_cpu_single)
+    # and then copying back to the original device.
     return connected_components_cpu(input_tensor)

@@ -19,6 +19,7 @@ from typing import Any, Callable, List, Tuple
 import torch
 import torch.autograd as autograd
 import torch.distributed as dist
+from sam3.utils.device import get_device, is_cuda_available, get_device_type
 
 
 # Default to GPU 0
@@ -141,7 +142,25 @@ def all_gather(data, force_cpu=False, force_filesys=False, filesys_save_dir=None
     buffer = io.BytesIO()
     torch.save(data, buffer)
     data_view = buffer.getbuffer()
-    device = "cuda" if cpu_group is None else "cpu"
+
+    if cpu_group is None:
+        if is_cuda_available():
+            device = "cuda"
+        else:
+            # Fallback to CPU or MPS if supported by all_gather/all_reduce backend
+            # GLOO supports CPU. NCCL supports CUDA.
+            # If cpu_group is None, we assume we want to use the default backend.
+            # If backend is GLOO, we can use CPU.
+            if dist.get_backend() == dist.Backend.GLOO:
+                device = "cpu"
+            elif dist.get_backend() == dist.Backend.NCCL:
+                # Should not happen if CUDA not available, but just in case
+                device = "cuda"
+            else:
+                device = "cpu"
+    else:
+        device = "cpu"
+
     tensor = torch.ByteTensor(data_view).to(device)
 
     # obtain Tensor size of each rank
@@ -191,23 +210,25 @@ def convert_to_distributed_tensor(tensor: torch.Tensor) -> Tuple[torch.Tensor, s
     tensor is on the GPU. This helper function converts to the correct
     device and returns the tensor + original device.
     """
-    orig_device = "cpu" if not tensor.is_cuda else "gpu"
+    orig_device = tensor.device
     if (
         torch.distributed.is_available()
         and torch.distributed.get_backend() == torch.distributed.Backend.NCCL
-        and not tensor.is_cuda
+        and tensor.device.type == "cpu"
     ):
-        tensor = tensor.cuda()
+        if is_cuda_available():
+            tensor = tensor.cuda()
+        # If not cuda available but backend is NCCL, this is an invalid state generally
     return (tensor, orig_device)
 
 
-def convert_to_normal_tensor(tensor: torch.Tensor, orig_device: str) -> torch.Tensor:
+def convert_to_normal_tensor(tensor: torch.Tensor, orig_device: torch.device) -> torch.Tensor:
     """
     For some backends, such as NCCL, communication only works if the
     tensor is on the GPU. This converts the tensor back to original device.
     """
-    if tensor.is_cuda and orig_device == "cpu":
-        tensor = tensor.cpu()
+    if tensor.device != orig_device:
+        tensor = tensor.to(orig_device)
     return tensor
 
 
@@ -370,7 +391,8 @@ def get_primary_rank() -> int:
 def set_cuda_device_index(idx: int) -> None:
     global _cuda_device_index
     _cuda_device_index = idx
-    torch.cuda.set_device(_cuda_device_index)
+    if is_cuda_available():
+        torch.cuda.set_device(_cuda_device_index)
 
 
 def set_cpu_device() -> None:
@@ -390,8 +412,8 @@ def init_distributed_data_parallel_model(
 ) -> torch.nn.parallel.DistributedDataParallel:
     global _cuda_device_index
 
-    if _cuda_device_index == _CPU_DEVICE_INDEX:
-        # CPU-only model, don't specify device
+    if _cuda_device_index == _CPU_DEVICE_INDEX or not is_cuda_available():
+        # CPU-only or MPS model (DDP on MPS doesn't use device_ids generally in the same way as CUDA)
         return torch.nn.parallel.DistributedDataParallel(
             model,
             broadcast_buffers=broadcast_buffers,

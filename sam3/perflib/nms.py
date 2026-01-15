@@ -68,6 +68,7 @@ def generic_nms(
 
             return nms_triton(ious, scores, iou_threshold)
 
+    # Fallback to CPU for MPS and other devices as they might not support triton or cuda kernels
     return generic_nms_cpu(ious, scores, iou_threshold)
 
 

@@ -6,15 +6,18 @@ from sam3.model_builder import build_sam3_video_predictor
 import os
 import glob
 import shutil
+from sam3.utils.device import get_device, get_device_type
 
-if torch.cuda.is_available():
-    device = torch.device("cuda")
-    torch.autocast("cuda", dtype=torch.bfloat16).__enter__()
+device = get_device()
+device_type = get_device_type()
+
+if device_type in ["cuda", "mps"]:
+    torch.autocast(device_type, dtype=torch.bfloat16).__enter__()
+
+if device_type == "cuda":
     if torch.cuda.get_device_properties(0).major >= 8:
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.backends.cudnn.allow_tf32 = True
-else:
-    device = torch.device("cpu")
 
 VIDEO_INPUT = input("Please enter the video folder path or mp4 file path: ")
 TEXT_EXPRESSION = input("Please enter the text expression: ")

@@ -16,6 +16,7 @@ from PIL import Image
 
 from sam3.logger import get_logger
 from tqdm import tqdm
+from sam3.utils.device import get_device
 
 logger = get_logger(__name__)
 
@@ -63,7 +64,7 @@ def load_resource_as_video_frames(
             images.append(img)
         images = torch.stack(images)
         if not offload_video_to_cpu:
-            images = images.cuda()
+            images = images.to(get_device())
         return images, orig_height, orig_width
 
     is_image = (
@@ -104,9 +105,10 @@ def load_image_as_single_frame_video(
     img_mean = torch.tensor(img_mean, dtype=torch.float16)[:, None, None]
     img_std = torch.tensor(img_std, dtype=torch.float16)[:, None, None]
     if not offload_video_to_cpu:
-        images = images.cuda()
-        img_mean = img_mean.cuda()
-        img_std = img_std.cuda()
+        device = get_device()
+        images = images.to(device)
+        img_mean = img_mean.to(device)
+        img_std = img_std.to(device)
     # normalize by mean and std
     images -= img_mean
     images /= img_std
@@ -201,9 +203,10 @@ def load_video_frames_from_image_folder(
     ):
         images[n], video_height, video_width = _load_img_as_tensor(img_path, image_size)
     if not offload_video_to_cpu:
-        images = images.cuda()
-        img_mean = img_mean.cuda()
-        img_std = img_std.cuda()
+        device = get_device()
+        images = images.to(device)
+        img_mean = img_mean.to(device)
+        img_std = img_std.to(device)
     # normalize by mean and std
     images -= img_mean
     images /= img_std
@@ -307,9 +310,10 @@ def load_video_frames_from_video_file_using_cv2(
     img_mean = torch.tensor(img_mean, dtype=torch.float16).view(1, 3, 1, 1)
     img_std = torch.tensor(img_std, dtype=torch.float16).view(1, 3, 1, 1)
     if not offload_video_to_cpu:
-        video_tensor = video_tensor.cuda()
-        img_mean = img_mean.cuda()
-        img_std = img_std.cuda()
+        device = get_device()
+        video_tensor = video_tensor.to(device)
+        img_mean = img_mean.to(device)
+        img_std = img_std.to(device)
     # normalize by mean and std
     video_tensor -= img_mean
     video_tensor /= img_std
@@ -323,7 +327,7 @@ def load_dummy_video(image_size, offload_video_to_cpu, num_frames=60):
     video_height, video_width = 480, 640  # dummy original video sizes
     images = torch.randn(num_frames, 3, image_size, image_size, dtype=torch.float16)
     if not offload_video_to_cpu:
-        images = images.cuda()
+        images = images.to(get_device())
     return images, video_height, video_width
 
 
@@ -392,7 +396,7 @@ class AsyncImageFrameLoader:
         img -= self.img_mean
         img /= self.img_std
         if not self.offload_video_to_cpu:
-            img = img.cuda()
+            img = img.to(get_device())
         self.images[index] = img
         return img
 
@@ -424,7 +428,7 @@ class TorchCodecDecoder:
             self._decoder,
             dimension_order=dimension_order,
             device=device_string,
-            num_threads=(1 if "cuda" in device_string else num_threads),
+            num_threads=(1 if "cuda" in device_string or "mps" in device_string else num_threads),
         )
         video_metadata = core.get_container_metadata(self._decoder)
         best_stream_index = video_metadata.best_video_stream_index
@@ -503,16 +507,18 @@ class AsyncVideoFileLoaderWithTorchCodec:
         use_rand_seek_in_loading=False,
     ):
         # Check and possibly infer the output device (and also get its GPU id when applicable)
-        assert gpu_device is None or gpu_device.type == "cuda"
-        gpu_id = (
-            gpu_device.index
-            if gpu_device is not None and gpu_device.index is not None
-            else torch.cuda.current_device()
-        )
+        # assert gpu_device is None or gpu_device.type == "cuda" # Removed assertion to allow MPS
+
+        gpu_id = 0
+        if gpu_device is not None and gpu_device.index is not None:
+             gpu_id = gpu_device.index
+        elif torch.cuda.is_available():
+             gpu_id = torch.cuda.current_device()
+
         if offload_video_to_cpu:
             out_device = torch.device("cpu")
         else:
-            out_device = torch.device("cuda") if gpu_device is None else gpu_device
+            out_device = get_device() if gpu_device is None else gpu_device
         self.out_device = out_device
         self.gpu_acceleration = gpu_acceleration
         self.gpu_id = gpu_id
@@ -526,9 +532,17 @@ class AsyncVideoFileLoaderWithTorchCodec:
         self.img_std = img_std
 
         if gpu_acceleration:
-            self.img_mean = self.img_mean.to(f"cuda:{self.gpu_id}")
-            self.img_std = self.img_std.to(f"cuda:{self.gpu_id}")
-            decoder_option = {"device": f"cuda:{self.gpu_id}"}
+            # Assuming get_device() handles the logic correctly, but here we might need specific string for TorchCodec
+            # TorchCodec might not support "mps" yet, so we should be careful.
+            # If out_device is cuda, we use "cuda:id". If mps, we use "mps".
+            if out_device.type == "cuda":
+                device_str = f"cuda:{self.gpu_id}"
+            else:
+                device_str = str(out_device)
+
+            self.img_mean = self.img_mean.to(device_str)
+            self.img_std = self.img_std.to(device_str)
+            decoder_option = {"device": device_str}
         else:
             self.img_mean = self.img_mean.cpu()
             self.img_std = self.img_std.cpu()
